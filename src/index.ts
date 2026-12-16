@@ -4,22 +4,22 @@ import { refererOrigin, DEFAULT_EXCLUDED_PATHS, FIELD_LIMITS, clientIp, isPageVi
 export const DEFAULT_API_ENDPOINT = "https://api.kiscore.ai/track"
 
 export interface KiScoreOptions {
-  /** Dashboard connection key (`site-id.tracking-secret`). Default: `KISCORE_CONNECTION_KEY`. */
+  /** Private key from Settings → Traffic tracking → Next.js. Defaults to `KISCORE_CONNECTION_KEY`. */
   connectionKey?: string
-  /** Site ID from the KIscore dashboard. Default: `KISCORE_SITE_ID`. */
+  /** Legacy site ID. Use with `trackingSecret` if you do not use a connection key. */
   siteId?: string
-  /** Server-only tracking secret. Default: `KISCORE_TRACKING_SECRET`. */
+  /** Legacy tracking secret. Keep `KISCORE_TRACKING_SECRET` on the server. */
   trackingSecret?: string
   /** Default: `KISCORE_API_ENDPOINT`, otherwise `https://api.kiscore.ai/track`. */
   apiEndpoint?: string
   /**
-   * Request header that your hosting proxy sets to the visitor IP, e.g.
+   * Header your hosting proxy overwrites with a single visitor IP, such as
    * `x-real-ip`. Default: `KISCORE_CLIENT_IP_HEADER`, on Vercel `x-real-ip`.
    */
   clientIpHeader?: string
   /** Default: `true`, unless `KISCORE_ENABLED=false`. */
   enabled?: boolean
-  /** Logs every sent or skipped hit. Default: `KISCORE_DEBUG=true`. */
+  /** Log delivery status and missing IPs on the server. Set `KISCORE_DEBUG=true` to enable. */
   debug?: boolean
   /** Timeout of the background request in milliseconds. Default: `2000`. */
   timeout?: number
@@ -125,14 +125,14 @@ function resolveConfig(options: KiScoreOptions): ResolvedConfig | undefined {
   const connectionKey = options.connectionKey ?? env("KISCORE_CONNECTION_KEY")
   const parts = connectionKey?.trim().split(".")
   if (parts && (parts.length !== 2 || !parts[0]?.trim() || !parts[1]?.trim())) {
-    warnOnce("KISCORE_CONNECTION_KEY must contain site-id.tracking-secret; nothing is sent to KIscore.")
+    warnOnce("Invalid KISCORE_CONNECTION_KEY. Copy the complete site-id.tracking-secret value from Settings → Traffic tracking → Next.js.")
     return undefined
   }
   const siteId = (options.siteId ?? parts?.[0] ?? env("KISCORE_SITE_ID") ?? "").trim()
   const trackingSecret = (options.trackingSecret ?? parts?.[1] ?? env("KISCORE_TRACKING_SECRET") ?? "").trim()
   if (!siteId || !trackingSecret) {
     warnOnce(
-      "KISCORE_CONNECTION_KEY (or KISCORE_SITE_ID and KISCORE_TRACKING_SECRET) is missing, nothing is sent to KIscore.",
+      "Tracking skipped. Set KISCORE_CONNECTION_KEY on your server or provide both KISCORE_SITE_ID and KISCORE_TRACKING_SECRET.",
     )
     return undefined
   }
@@ -146,7 +146,7 @@ function resolveConfig(options: KiScoreOptions): ResolvedConfig | undefined {
     .toLowerCase()
   if (!clientIpHeader) {
     warnOnce(
-      "KISCORE_CLIENT_IP_HEADER is missing, nothing is sent to KIscore. Set it to the header your hosting proxy fills with the visitor IP, e.g. x-real-ip.",
+      "Tracking skipped. Set KISCORE_CLIENT_IP_HEADER to the name of a header your proxy overwrites with one visitor IP.",
     )
     return undefined
   }
@@ -178,7 +178,7 @@ async function send(config: ResolvedConfig, payload: { url: string }): Promise<v
       redirect: "error",
       signal: AbortSignal.timeout(config.timeout),
     })
-    debug(config.debug, `Sent ${payload.url}: HTTP ${response.status}`)
+    debug(config.debug, `HTTP ${response.status} for ${payload.url}`)
   } catch (error) {
     debug(config.debug, `Failed to send ${payload.url}`, error)
   }

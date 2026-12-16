@@ -1,63 +1,81 @@
-# next-ki-score
+# KIscore for Next.js
 
-Server-side AI traffic tracking for Next.js, powered by [KIscore](https://kiscore.ai).
+See which AI crawlers read your pages and which AI assistants send you visitors.
+The package reports page requests in the background without adding scripts or cookies.
 
-Every page request is reported from your Next.js server to KIscore in the
-background. KIscore keeps the hits of AI crawlers (GPTBot, ClaudeBot,
-PerplexityBot, …) and visits referred by AI assistants such as ChatGPT or
-Perplexity. Everything else is discarded.
+**Next.js 15 and 16 · Node.js or Edge · Server runtime required**
 
-- **Two lines of code** in `proxy.ts`
-- **No browser script, no cookies**: nothing is added to your pages
-- **Background delivery**: the page does not wait for the collector response; `waitUntil` keeps delivery alive, with a 2 s timeout
-- **No dependencies**, works in the Node.js and the Edge runtime
-- **Next.js 16** (`proxy.ts`) and **Next.js 15** (`middleware.ts`)
+[Set up tracking](#setup) · [Einrichtung auf Deutsch](#schnellstart) · [Troubleshooting](#troubleshooting)
 
-## Quick start
+## Setup
 
-**1. Install**
+### 1. Install the package
 
 ```bash
 npm install next-ki-score
 ```
 
-**2. Set the environment variables** on your server or hosting platform. Copy
-the values from **Traffic Overview → Integration** in the KIscore dashboard.
+### 2. Connect your site
 
-```bash
+Select your project in KIscore, open [Settings → Traffic tracking](https://toolkit.kiscore.ai/dashboard/integration)
+and choose **Next.js**. Copy the connection key to a private environment
+variable on your host. For local development, use `.env.local`.
+
+```dotenv
 KISCORE_CONNECTION_KEY=your-site-id.your-tracking-secret
-KISCORE_CLIENT_IP_HEADER=x-real-ip   # not needed on Vercel, see "Visitor IP"
 ```
 
-Use the connection key from the dashboard. Existing installations can continue
-using `KISCORE_SITE_ID` and `KISCORE_TRACKING_SECRET` instead.
+**On Vercel**, the package uses `x-real-ip` automatically. **On other hosts**,
+also set `KISCORE_CLIENT_IP_HEADER` to the name of the header your proxy
+overwrites with one visitor IP on each request. See [Visitor IP](#visitor-ip)
+for examples. A missing or invalid IP prevents delivery.
 
-Never prefix them with `NEXT_PUBLIC_`. The tracking secret must not reach the
-browser or a public repository.
+Keep the key out of source control and variables starting with `NEXT_PUBLIC_`.
 
-**3. Create `proxy.ts`** next to your `app` directory (inside `src` if you use
-one):
+### 3. Enable tracking
+
+Place one file next to `app` or `pages`, inside `src` if your project uses it.
+
+| Next.js version | File |
+| --- | --- |
+| 16 | `proxy.ts` |
+| 15 | `middleware.ts` |
 
 ```ts
 import { withKiScore } from "next-ki-score"
 
-export const proxy = withKiScore()
+export default withKiScore()
 ```
 
-On Next.js 15 the file is called `middleware.ts`:
+If the file already exists, [wrap your current handler](#existing-proxy-or-middleware)
+and keep your matcher. Restart the server or redeploy after making changes.
 
-```ts
-import { withKiScore } from "next-ki-score"
+### 4. Verify tracking
 
-export const middleware = withKiScore()
+On a staging site connected to a test project, open a page in a browser and
+append the following to its URL. If the URL already has a query, start with `&`.
+
+```text
+?utm_source=chatgpt.com&utm_campaign=kiscore-integration-test
 ```
 
-That's it. Deploy, then [check the integration](#check-the-integration).
+This test counts as a ChatGPT visit in [Analytics → AI referrals](https://toolkit.kiscore.ai/dashboard/ai-referrals).
+The same visitor counts once per day and source. Crawler requests appear
+separately in [Analytics → AI crawlers](https://toolkit.kiscore.ai/dashboard/crawlers).
 
-## You already have a proxy
+## Schnellstart
 
-Next.js supports only one proxy file. Wrap your existing function; its
-behaviour, return value and errors stay unchanged:
+1. Installiere `next-ki-score` mit `npm install next-ki-score`.
+2. Kopiere den Schlüssel unter [Einstellungen → Traffic-Tracking](https://toolkit.kiscore.ai/dashboard/integration) → **Next.js**. Speichere ihn als private Servervariable `KISCORE_CONNECTION_KEY`. Außerhalb von Vercel braucht das Paket zusätzlich `KISCORE_CLIENT_IP_HEADER`. Wähle einen Header, den dein Proxy mit genau einer Besucher-IP überschreibt.
+3. Übernimm das [Codebeispiel](#3-enable-tracking) in `proxy.ts` (Next.js 16) oder `middleware.ts` (Next.js 15). Bei einer vorhandenen Datei umschließe deine Funktion mit `withKiScore(existingProxy)`. Starte die App neu oder veröffentliche die Änderungen.
+4. Öffne auf einer Testwebsite im Browser eine Seite mit `?utm_source=chatgpt.com&utm_campaign=kiscore-integration-test`.
+   Bei vorhandenen Parametern beginne mit `&`. Der Aufruf zählt unter **Analytics → KI-Verweise** als ChatGPT-Besuch, einmal je Besucher, Tag und Quelle. Crawler findest du unter **Analytics → KI-Crawler**.
+
+## Existing proxy or middleware
+
+Add the import to your existing file and wrap the handler with
+`withKiScore`. Keep its authentication, redirects and matcher. For example, a
+Next.js 16 proxy can guard account pages and report the remaining page views.
 
 ```ts
 import { NextResponse } from "next/server"
@@ -76,13 +94,15 @@ export const config = {
 }
 ```
 
-Requests your proxy redirects or rejects are not reported; explicit non-HTML
-responses are skipped as well. A redirect target is reported when the browser
+The wrapper skips redirects, errors and explicit non-HTML responses returned
+by your proxy. A redirect target is reported when the browser
 requests it. The wrapper cannot inspect the final page response when your
-proxy continues or rewrites the request: downstream errors and content types
+proxy continues or rewrites the request. Downstream errors and content types
 are decided later by Next.js.
 
-If you prefer to keep full control, call `trackKiScore` yourself:
+### Manual tracking
+
+For custom routing, call `trackKiScore` directly instead of using the wrapper.
 
 ```ts
 import { NextResponse } from "next/server"
@@ -101,104 +121,99 @@ so it has to be written in your own `proxy.ts`.
 
 ## Visitor IP
 
-The additional request filters and IP normalization below are pending release after 1.0.1.
+KIscore uses a daily hash to count a visitor once per source. It does not
+store IP addresses for human visits. Crawler records include the IP address.
+The proxy reads the visitor address from a header set by your host.
 
-KIscore counts each visitor once per day and source and needs the visitor IP
-for that. For human visitors it stores only a daily hash, never the address
-itself; AI crawler hits are stored with their IP. In a proxy, Next.js does not
-expose the connection IP, so the package reads it from a header that **your
-hosting proxy sets and overwrites** on every request:
+| Hosting | `KISCORE_CLIENT_IP_HEADER` |
+| --- | --- |
+| Vercel | Automatic (`x-real-ip`) |
+| Netlify | `x-nf-client-connection-ip` |
+| Cloudflare with direct access to the origin blocked | `cf-connecting-ip` |
+| nginx setting `X-Real-IP` from `$remote_addr` | `x-real-ip` |
 
-| Hosting                                                         | `KISCORE_CLIENT_IP_HEADER`                       |
-| --------------------------------------------------------------- | ------------------------------------------------ |
-| Vercel                                                          | not needed, `x-real-ip` is used automatically    |
-| Netlify                                                         | `x-nf-client-connection-ip`                      |
-| Cloudflare, if your server only accepts traffic from Cloudflare | `cf-connecting-ip`                               |
-| nginx with `proxy_set_header X-Real-IP $remote_addr;`           | `x-real-ip`                                      |
-| any other reverse proxy                                         | the header it sets to the connecting client's IP |
-
-Do not use a header that the visitor can set unchecked, or a list such as
-`x-forwarded-for`. Only a single valid IPv4 or IPv6 address is accepted. If
-the header is missing or invalid, the request is not reported: otherwise every
-visit would be counted under your server's IP as one visitor.
+Only trust a header your proxy overwrites. A forwarded list such as
+`x-forwarded-for` cannot identify a single visitor reliably.
 
 ## What is sent
 
-For each page view, one `POST` request to `https://api.kiscore.ai/track/<site-id>`:
+For each eligible page view, the server sends one authenticated `POST` to
+`https://api.kiscore.ai/track/<site-id>`. KIscore classifies the traffic and
+keeps AI crawler requests and AI referrals. Other traffic is discarded.
 
-| Field        | Value                                                                                                                                                  |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `url`        | Path plus `utm_*` parameters, e.g. `/pricing?utm_source=chatgpt.com`. Other query parameters can contain tokens or email addresses and are never sent. |
-| `user_agent` | The visitor's user agent                                                                                                                               |
-| `referer`    | Scheme and host of the referring page, e.g. `https://chatgpt.com`. Its path and query are never sent. |
-| `ip`         | One visitor IP from the trusted header. Equivalent IPv6 spellings are normalized and IPv4-mapped IPv6 is sent as IPv4. |
+| Field | Value |
+| --- | --- |
+| `url` | Page path and `utm_*` parameters, such as `/pricing?utm_source=chatgpt.com` |
+| `user_agent` | Browser or crawler user agent |
+| `referer` | Origin of the referring page, without the path or query |
+| `ip` | A single IPv4 or IPv6 address |
 
-The tracking secret travels in the `X-Kiscore-Tracking-Secret` header. The
-request refuses redirects, so the secret cannot be forwarded to another host.
+The server sends the secret in `X-Kiscore-Tracking-Secret` and refuses
+redirects. The page does not wait for delivery. The package uses
+`waitUntil` with a two-second timeout by default.
 
-Not reported:
+The proxy skips non-GET requests, API routes, Next.js internals, common
+assets, React Server Component requests and prefetches. Client navigation
+does not count as a new document request. Static exports and pages served
+entirely by an upstream CDN bypass the proxy.
 
-- non-`GET` requests, `/api` routes, `/_next/*` and static files (images, scripts, styles, fonts, `robots.txt`, `sitemap.xml`, …)
-- client-side navigations, AJAX requests and browser requests for non-document resources
-- prefetches, prerenders and previews marked by Next.js or by `Sec-Purpose`, `Purpose`, `X-Purpose` or `X-Moz`
-- redirects, error responses and explicit non-HTML responses returned by your wrapped proxy
-- requests without a valid visitor IP, including unspecified addresses (`0.0.0.0` and `::`)
-
-Next.js must run your proxy for the request. Static pages served through the
-Next.js proxy can be reported. A static export has no proxy, and an external
-CDN that serves a request before it reaches Next.js bypasses this integration.
+> **Unreleased changes after 1.0.1**
+>
+> The development version also filters AJAX, previews and additional
+> prefetch headers. It rejects unspecified IPs and normalizes equivalent
+> IPv6 and IPv4-mapped addresses.
 
 ## Configuration
 
-All settings can be passed as options or set as environment variables.
-Explicit `siteId` and `trackingSecret` options take precedence over the
-connection key; a connection key takes precedence over the separate environment
-variables. A malformed connection key disables tracking rather than falling
-back to potentially stale credentials.
+A connection key replaces separate environment credentials. Existing
+`KISCORE_SITE_ID` and `KISCORE_TRACKING_SECRET` values still work when
+no key is set. Explicit `siteId` and `trackingSecret` options override the
+corresponding key parts. A malformed key stops delivery.
 
 ```ts
-export const proxy = withKiScore({
+export default withKiScore({
   excludePaths: ["/admin/", "/preview/"],
   debug: true,
 })
-
-// or, wrapping an existing proxy:
-export const proxy = withKiScore(myProxy, { excludePaths: ["/admin/"] })
 ```
 
-| Option           | Environment variable                                                                  | Default                                                         |
-| ---------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `connectionKey`  | `KISCORE_CONNECTION_KEY`                                                              | dashboard connection key, or use the separate credentials below |
-| `siteId`         | `KISCORE_SITE_ID`                                                                     | required                                                        |
-| `trackingSecret` | `KISCORE_TRACKING_SECRET`                                                             | required                                                        |
-| `clientIpHeader` | `KISCORE_CLIENT_IP_HEADER`                                                            | `x-real-ip` on Vercel, otherwise required                       |
-| `apiEndpoint`    | `KISCORE_API_ENDPOINT`                                                                | `https://api.kiscore.ai/track`                                  |
-| `enabled`        | `KISCORE_ENABLED` (`false` turns tracking off)                                        | `true`                                                          |
-| `debug`          | `KISCORE_DEBUG` (`true` logs each report and each page view skipped for a missing IP) | `false`                                                         |
-| `timeout`        |                                                                                       | `2000` ms                                                       |
-| `excludePaths`   |                                                                                       | `[]`, added to the built-in exclusions                          |
+For an existing proxy, pass the options as the second argument to
+`withKiScore(myProxy, options)`.
 
-If the credentials or the IP header are missing, nothing is
-sent and the server log shows one warning naming the missing variable.
+| Option | Environment variable | Default |
+| --- | --- | --- |
+| `connectionKey` | `KISCORE_CONNECTION_KEY` | Required unless using separate credentials |
+| `siteId` | `KISCORE_SITE_ID` | From the connection key |
+| `trackingSecret` | `KISCORE_TRACKING_SECRET` | From the connection key |
+| `clientIpHeader` | `KISCORE_CLIENT_IP_HEADER` | Automatic on Vercel, required elsewhere |
+| `apiEndpoint` | `KISCORE_API_ENDPOINT` | `https://api.kiscore.ai/track` |
+| `enabled` | `KISCORE_ENABLED` | `true` |
+| `debug` | `KISCORE_DEBUG` | `false` |
+| `timeout` | — | `2000` ms |
+| `excludePaths` | — | `[]` in addition to built-in exclusions |
 
-## Check the integration
+## Troubleshooting
 
-Open any page of your deployed site with
-`?utm_source=chatgpt.com&utm_campaign=kiscore-integration-test` (use `&` if the
-URL already has a query). The visit then appears under **KI-Verweise** in
-Traffic Overview. The same visitor is counted once per day and source.
+Set `KISCORE_DEBUG=true` temporarily and inspect your **server logs**.
+Check that the connection key is available at runtime, the proxy runs on
+the requested path and the configured header contains one valid IP.
+A local `next dev` server usually has no proxy to set this header.
 
-Test on a deployment (preview or staging). Locally, `next dev` runs without a
-hosting proxy, so there is no visitor IP and nothing is sent.
+A successful HTTP response means KIscore processed the request. A new
+analytics entry requires `tracked: true`. Ordinary traffic, excluded
+visitor IPs and repeat visits can return `tracked: false`.
 
-Nothing showing up? Set `KISCORE_DEBUG=true` and look at the server log of the
-request:
+| HTTP status | What to check |
+| --- | --- |
+| 401 | Copy the full connection key for the selected project. |
+| 403 | Check whether the plan includes AI traffic analytics. |
+| 413 | A field exceeds its size limit. Check custom request data. |
+| 422 | The report could not be processed or saved. Check the payload and account status. |
+| 429 | The site exceeded 600 reports per minute. Wait for the next minute. |
+| 500 | KIscore encountered an internal error. |
 
-- `KISCORE_CONNECTION_KEY … is missing`: the variables are not available at runtime
-- `KISCORE_CONNECTION_KEY must contain site-id.tracking-secret`: copy the complete key from the dashboard
-- `KISCORE_CLIENT_IP_HEADER is missing`: see [Visitor IP](#visitor-ip)
-- `Skipped /…: no single valid IP in the "…" header`: your hosting does not set that header
-- `Sent /…: HTTP 401`: site ID and tracking secret do not match
+If you have an `error_id` from the API response, include it when contacting
+support. Keep your connection key private.
 
 ## Development
 
@@ -223,7 +238,7 @@ Run the checks above, then `npm pack --pack-destination /tmp`. The archive
 contains the built ESM/CommonJS code, declarations, README and MIT license.
 Tag the checked commit, publish the archive and its SHA-256 checksum on GitHub,
 and keep the GitLab mirror on the same commit and tag. GitHub source archives
-do not include the built `dist` directory; install the `.tgz` release asset.
+do not include the built `dist` directory. Install the `.tgz` release asset.
 
 ## License
 
