@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.2
+
+- Clarify proxy and middleware setup, visitor IP configuration and server diagnostics.
 
 - Skip previews, prerenders, AJAX calls and non-document browser requests even when the usual prefetch headers are absent.
 - Reject unspecified visitor addresses and normalize IPv6 and IPv4-mapped addresses for consistent daily counts.

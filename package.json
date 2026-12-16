@@ -1,6 +1,6 @@
 {
   "name": "next-ki-score",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Track AI crawlers and visits from AI assistants on the server with KIscore for Next.js 15 and 16.",
   "license": "MIT",
   "type": "module",

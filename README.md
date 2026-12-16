@@ -157,11 +157,9 @@ assets, React Server Component requests and prefetches. Client navigation
 does not count as a new document request. Static exports and pages served
 entirely by an upstream CDN bypass the proxy.
 
-> **Unreleased changes after 1.0.1**
->
-> The development version also filters AJAX, previews and additional
-> prefetch headers. It rejects unspecified IPs and normalizes equivalent
-> IPv6 and IPv4-mapped addresses.
+Since 1.0.2 the proxy also filters AJAX, previews and additional prefetch
+requests. It rejects unspecified IPs and normalizes equivalent IPv6 and
+IPv4-mapped addresses.
 
 ## Configuration
 
