@@ -7,6 +7,7 @@ const STATIC_FILE =
   /\.(?:ico|png|jpe?g|webp|avif|gif|svg|css|js|mjs|map|json|webmanifest|woff2?|ttf|otf|eot|pdf|xml|txt|mp4|webm|mp3)$/i
 
 const IPV4 = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
+const PURPOSE_HEADERS = ["sec-purpose", "purpose", "x-purpose", "x-moz"]
 
 /**
  * Whether a request is a full page view worth reporting: a GET for an HTML
@@ -21,21 +22,23 @@ export function isPageView(request: Request, url: URL, excludePaths: readonly st
   if (STATIC_FILE.test(path) || url.searchParams.has("_rsc")) return false
 
   const headers = request.headers
-  const fetchMode = headers.get("sec-fetch-mode")
+  const fetchMode = headers.get("sec-fetch-mode")?.toLowerCase()
+  const destination = headers.get("sec-fetch-dest")?.toLowerCase()
   if (
     // Browsers send "navigate" for page loads. Client navigations and link
     // prefetches are fetches; in proxy.ts Next.js strips their rsc headers.
     (fetchMode && fetchMode !== "navigate") ||
+    (destination && !["document", "iframe", "frame"].includes(destination)) ||
+    headers.get("x-requested-with")?.toLowerCase() === "xmlhttprequest" ||
     headers.has("rsc") ||
     headers.has("next-router-prefetch") ||
     headers.has("x-middleware-prefetch") ||
-    headers.get("purpose") === "prefetch" ||
-    headers.get("sec-purpose")?.includes("prefetch")
+    PURPOSE_HEADERS.some((name) => /prefetch|prerender|preview/i.test(headers.get(name) ?? ""))
   ) {
     return false
   }
 
-  const accept = headers.get("accept")
+  const accept = headers.get("accept")?.toLowerCase()
   return !accept || accept.includes("text/html") || accept.includes("*/*")
 }
 
@@ -46,17 +49,20 @@ export function isPageView(request: Request, url: URL, excludePaths: readonly st
  */
 export function clientIp(request: Request, header: string): string | undefined {
   const value = request.headers.get(header)?.trim()
-  return value && isIpAddress(value) ? value : undefined
-}
-
-export function isIpAddress(value: string): boolean {
-  if (IPV4.test(value)) return true
-  if (!value.includes(":") || !/^[\da-f:.]+$/i.test(value)) return false
+  if (!value) return undefined
+  if (IPV4.test(value)) return value === "0.0.0.0" ? undefined : value
+  if (!value.includes(":") || !/^[\da-f:.]{2,45}$/i.test(value)) return undefined
   try {
-    new URL(`http://[${value}]/`)
-    return true
+    // Use the same spelling for the daily visitor hash across Node and Edge.
+    const address = new URL(`http://[${value}]/`).hostname.slice(1, -1)
+    const mapped = /^::ffff:([\da-f]+):([\da-f]+)$/.exec(address)
+    if (!mapped) return address === "::" ? undefined : address
+    const high = Number.parseInt(mapped[1]!, 16)
+    const low = Number.parseInt(mapped[2]!, 16)
+    if (!high && !low) return undefined
+    return [high >> 8, high & 255, low >> 8, low & 255].join(".")
   } catch {
-    return false
+    return undefined
   }
 }
 

@@ -188,7 +188,7 @@ function isPageResponse(result: ProxyResult): boolean {
   if (!result) return true
   if (result.status < 200 || result.status >= 300 || result.status === 204 || result.status === 205) return false
   const type = result.headers.get("content-type")
-  return !type || type.toLowerCase().includes("text/html")
+  return !type || /^text\/html\s*(?:;|$)/i.test(type.trim())
 }
 
 function env(key: string): string | undefined {

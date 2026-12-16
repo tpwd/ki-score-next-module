@@ -101,6 +101,8 @@ so it has to be written in your own `proxy.ts`.
 
 ## Visitor IP
 
+The additional request filters and IP normalization below are pending release after 1.0.1.
+
 KIscore counts each visitor once per day and source and needs the visitor IP
 for that. For human visitors it stores only a daily hash, never the address
 itself; AI crawler hits are stored with their IP. In a proxy, Next.js does not
@@ -129,7 +131,7 @@ For each page view, one `POST` request to `https://api.kiscore.ai/track/<site-id
 | `url`        | Path plus `utm_*` parameters, e.g. `/pricing?utm_source=chatgpt.com`. Other query parameters can contain tokens or email addresses and are never sent. |
 | `user_agent` | The visitor's user agent                                                                                                                               |
 | `referer`    | Scheme and host of the referring page, e.g. `https://chatgpt.com`. Its path and query are never sent. |
-| `ip`         | The visitor IP from the configured header                                                                                                              |
+| `ip`         | One visitor IP from the trusted header. Equivalent IPv6 spellings are normalized and IPv4-mapped IPv6 is sent as IPv4. |
 
 The tracking secret travels in the `X-Kiscore-Tracking-Secret` header. The
 request refuses redirects, so the secret cannot be forwarded to another host.
@@ -137,9 +139,10 @@ request refuses redirects, so the secret cannot be forwarded to another host.
 Not reported:
 
 - non-`GET` requests, `/api` routes, `/_next/*` and static files (images, scripts, styles, fonts, `robots.txt`, `sitemap.xml`, …)
-- client-side navigations and link prefetches (browsers mark them with `Sec-Fetch-Mode`, Next.js additionally with `rsc` and `next-router-prefetch`)
+- client-side navigations, AJAX requests and browser requests for non-document resources
+- prefetches, prerenders and previews marked by Next.js or by `Sec-Purpose`, `Purpose`, `X-Purpose` or `X-Moz`
 - redirects, error responses and explicit non-HTML responses returned by your wrapped proxy
-- requests without a valid visitor IP
+- requests without a valid visitor IP, including unspecified addresses (`0.0.0.0` and `::`)
 
 Next.js must run your proxy for the request. Static pages served through the
 Next.js proxy can be reported. A static export has no proxy, and an external

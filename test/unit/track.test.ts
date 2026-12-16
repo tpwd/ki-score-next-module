@@ -167,6 +167,11 @@ describe("trackKiScore", () => {
       request("/", { "next-router-prefetch": "1" }),
       request("/", { purpose: "prefetch" }),
       request("/", { "sec-purpose": "prefetch;prerender" }),
+      request("/", { "sec-purpose": "Prerender" }),
+      request("/", { "x-purpose": "preview" }),
+      request("/", { "x-moz": "prefetch" }),
+      request("/", { "x-requested-with": "XMLHttpRequest" }),
+      request("/", { "sec-fetch-dest": "image", accept: "*/*" }),
       request("/", { accept: "application/json" }),
       request("/", {}, "POST"),
       request("/", {}, "HEAD"),
@@ -218,10 +223,17 @@ describe("trackKiScore", () => {
   // Without the visitor's own IP, KIscore would attribute every visit to the
   // Next.js server and count them all as one visitor.
   test("skips requests without exactly one valid client IP", async () => {
-    for (const ip of ["", "unknown", "203.0.113.7, 198.51.100.2", "999.1.1.1", "::g"]) {
+    for (const ip of ["", "unknown", "203.0.113.7, 198.51.100.2", "999.1.1.1", "::g", "::", "0.0.0.0", "::ffff:0.0.0.0"]) {
       await trackKiScore(request("/", { "x-real-ip": ip }))
     }
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test("normalizes IPv6 and IPv4-mapped addresses for daily visitor counts", async () => {
+    await trackKiScore(request("/", { "x-real-ip": "2001:0DB8:0:0:0:0:0:7" }))
+    await trackKiScore(request("/", { "x-real-ip": "::ffff:203.0.113.7" }))
+    expect(sentBody(0).ip).toBe("2001:db8::7")
+    expect(sentBody(1).ip).toBe("203.0.113.7")
   })
 
   test("skips when it is not configured or switched off", async () => {
@@ -306,6 +318,8 @@ describe("withKiScore", () => {
       new Response("unauthorized", { status: 401 }),
       new Response("unavailable", { status: 503 }),
       new Response(null, { status: 204 }),
+      new Response(null, { status: 205 }),
+      new Response("data", { headers: { "content-type": "text/html-extra" } }),
       Response.json({ ok: true }),
     ]) {
       expect(await withKiScore(() => response)(request(), event())).toBe(response)

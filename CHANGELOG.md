@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Skip previews, prerenders, AJAX calls and non-document browser requests even when the usual prefetch headers are absent.
+- Reject unspecified visitor addresses and normalize IPv6 and IPv4-mapped addresses for consistent daily counts.
+
 ## 1.0.1
 
 - Send only scheme and host of the referring page instead of its full address.
